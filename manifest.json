@@ -1,0 +1,22 @@
+{
+  "name": "灵境 · 易经助手",
+  "short_name": "灵境",
+  "description": "心诚则灵，掌上易经占卜工具",
+  "start_url": "/",
+  "display": "standalone", 
+  "background_color": "#0f172a",
+  "theme_color": "#64ffda",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
