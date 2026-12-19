@@ -1,13 +1,15 @@
 import os
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 import random
 import json
 
-app = Flask(__name__)
+# 【关键修改】指定 static_folder 为当前目录 '.'
+# 这样 index.html, manifest.json 等文件才能被正确访问
+app = Flask(__name__, static_folder='.')
 
 # ==========================================
 # 1. 核心数据：完整 64 卦映射表
-# Key 格式: "上卦_下卦" (例如: "兑_坎" 代表泽水困)
+# Key 格式: "上卦_下卦"
 # ==========================================
 HEXAGRAMS_DATA = {
     # --- 上卦: 乾 (天) ---
@@ -95,58 +97,26 @@ HEXAGRAMS_DATA = {
 # 2. 辅助函数：将爻值转换为卦名
 # ==========================================
 
-# 定义八卦的二进制表示 (从下到上: 初爻, 二爻, 三爻)
-# 1 = 阳, 0 = 阴
 TRIGRAM_BINARY_MAP = {
     (1, 1, 1): "乾", # 天
-    (1, 1, 0): "兑", # 泽 (上缺)
-    (1, 0, 1): "离", # 火 (中虚)
-    (1, 0, 0): "震", # 雷 (仰盂 - 底实上虚? 易经通常震为长男，一阳在下) -> 修正：震是 [1, 0, 0] 吗？
-                     # 标准先天八卦数对应二进制：
-                     # 乾=111, 兑=110, 离=101, 震=100 (错，震是雷，一阳在下，应该是 100? 
-                     # 让我们用更稳妥的方法：直接根据上下爻组合判断)
-    
-    # 重新校准标准二进制映射 (从下往上读):
-    # 乾: 111
-    # 兑: 110 (上爻阴)
-    # 离: 101 (中爻阴)
-    # 震: 100 (下爻阳，二三阴) -> 等等，震卦是“仰盂”，下面是一根阳爻，上面两根阴爻。所以是 100。
-    # 巽: 011 (下爻阴，二三阳) -> 巽卦是“下断”，下面一根阴爻，上面两根阳爻。所以是 011。
-    # 坎: 010 (中爻阳，一二阴) -> 坎卦是“中满”，中间一根阳爻，上下阴爻。所以是 010。
-    # 艮: 001 (上爻阳，一二阴) -> 艮卦是“覆碗”，上面一根阳爻，下面两根阴爻。所以是 001。
-    # 坤: 000
-    
-    (1, 1, 1): "乾",
-    (1, 1, 0): "兑",
-    (1, 0, 1): "离",
-    (1, 0, 0): "震",
-    (0, 1, 1): "巽",
-    (0, 1, 0): "坎",
-    (0, 0, 1): "艮",
-    (0, 0, 0): "坤"
+    (1, 1, 0): "兑", # 泽
+    (1, 0, 1): "离", # 火
+    (1, 0, 0): "震", # 雷
+    (0, 1, 1): "巽", # 风
+    (0, 1, 0): "坎", # 水
+    (0, 0, 1): "艮", # 山
+    (0, 0, 0): "坤"  # 地
 }
 
 def get_trigram_name(yao_values):
-    """
-    yao_values: list of ints [v1, v2, v3], where v1 is bottom (initial), v3 is top.
-    Returns string name like "乾".
-    """
-    if len(yao_values) != 3:
-        return None
-    
-    # Convert to tuple for dict lookup
+    if len(yao_values) != 3: return None
     key = tuple(yao_values)
     return TRIGRAM_BINARY_MAP.get(key, "未知")
 
 def calculate_hexagram(yao_values):
-    """
-    Input: List of 6 integers (0 or 1), from bottom (index 0) to top (index 5).
-    Output: Dict with original and changed hexagram info.
-    """
     if len(yao_values) != 6:
         raise ValueError("Must provide exactly 6 yao values")
 
-    # Split into lower (first 3) and upper (last 3)
     lower_yaos = yao_values[0:3]
     upper_yaos = yao_values[3:6]
 
@@ -156,34 +126,18 @@ def calculate_hexagram(yao_values):
     if not lower_name or not upper_name:
         raise ValueError("Invalid trigram combination")
 
-    # Construct Key: Upper_Lower
     hex_key = f"{upper_name}_{lower_name}"
-    
     original_data = HEXAGRAMS_DATA.get(hex_key)
     
     if not original_data:
-        # Fallback for debugging
-        return {
-            "status": "error",
-            "message": f"Hexagram key '{hex_key}' not found in database."
-        }
+        return {"status": "error", "message": f"Hexagram '{hex_key}' not found."}
 
-    # Check for changing lines (values that are 6 or 9 usually indicate change in traditional divination, 
-    # but here we assume user sends raw binary 0/1. 
-    # To support "Changed Hexagram", we need to know WHICH lines are moving.
-    # In this simplified API, let's assume if the input contains 'special' markers or we just calculate static.
-    # For now, we return static result. If you want dynamic changes, the frontend needs to send which lines are moving.
-    # Let's implement a simple logic: If any line is marked as 'moving' in a separate field, we flip it.
-    
-    # Assuming standard behavior: No automatic change unless specified. 
-    # We will return the original. The frontend can handle "changed" by re-calling with flipped bits if needed.
-    
     return {
         "status": "success",
         "data": {
             "original": original_data,
-            "yao_details": yao_values, # Return back the values so frontend can draw them
-            "has_change": False,       # Simplified for now
+            "yao_details": yao_values,
+            "has_change": False,
             "changed": None
         }
     }
@@ -194,18 +148,11 @@ def calculate_hexagram(yao_values):
 
 @app.route('/')
 def index():
-    return app.send_static_file('index.html')
+    # 【关键修改】使用 send_from_directory 确保从当前目录读取 index.html
+    return send_from_directory('.', 'index.html')
 
 @app.route('/api/calculate_yao', methods=['GET'])
 def calculate_yao():
-    """Simulate tossing coins to get one line value."""
-    # 6, 7, 8, 9 are traditional numbers. 
-    # 7 = Young Yang (Static)
-    # 8 = Young Yin (Static)
-    # 9 = Old Yang (Changing)
-    # 6 = Old Yin (Changing)
-    # For simplicity in this demo, we just return 0 or 1 randomly.
-    # If you want true I-Ching probability, use weighted random.
     val = random.choice([0, 1])
     return jsonify({
         "status": "success",
@@ -216,7 +163,6 @@ def calculate_yao():
 
 @app.route('/api/get_hexagram_info', methods=['POST'])
 def get_hexagram_info():
-    """Receive 6 yao values and return full interpretation."""
     data = request.json
     yao_values = data.get('yao_values', [])
     
