@@ -21,12 +21,17 @@
             --text-main: #333;
             --text-sub: #666;
             --shadow: 0 10px 30px rgba(0,0,0,0.1);
+            
+            /* 【关键】统一线条配置 */
+            --yao-height: 14px;      /* 增加一点高度，视觉上更明显 */
+            --yao-gap: 10px;         /* 爻与爻之间的垂直间距 */
+            --yin-gap-width: 15%;    /* 阴爻中间缺口的宽度比例 */
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
 
         body {
-            font-family: "Noto Serif SC", "Songti SC", serif; /* 尝试使用宋体类衬线字体，更有韵味 */
+            font-family: "Noto Serif SC", "Songti SC", serif; 
             background: linear-gradient(135deg, var(--bg-gradient-start), var(--bg-gradient-end));
             color: var(--text-main);
             min-height: 100vh;
@@ -100,7 +105,7 @@
             padding: 30px 20px;
             box-shadow: var(--shadow);
             margin-top: 20px;
-            display: none; /* 初始隐藏 */
+            display: none; 
             animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
             border-top: 4px solid var(--accent);
         }
@@ -124,49 +129,62 @@
             font-style: italic;
         }
 
-        /* 六爻图形化展示 - 动画容器 */
+        /* 六爻图形化展示 - 核心修复区 */
         .yao-container {
             display: flex;
             flex-direction: column-reverse; /* 从下往上排列 (初爻在最下) */
-            gap: 10px;
+            gap: var(--yao-gap);
             margin: 20px auto;
             width: 140px;
-            height: 100px; /* 固定高度防止跳动 */
+            height: calc(var(--yao-height) * 6 + var(--yao-gap) * 5); 
             justify-content: center;
         }
 
+        /* 【修复重点】通用爻线样式 */
         .yao-line {
-            height: 14px;
+            height: var(--yao-height);
             width: 100%;
-            background-color: var(--primary);
-            border-radius: 2px;
             position: relative;
-            opacity: 0; /* 初始透明，等待动画 */
-            transform: scaleX(0); /* 初始缩放为0 */
+            opacity: 0;
+            transform: scaleX(0);
+            /* 移除背景色，由内部元素决定，确保阳爻和阴爻渲染层级一致 */
+            background: transparent; 
         }
 
-        /* 阳爻 (实线) */
-        .yao-line.yang {
-            background: linear-gradient(to bottom, #34495e, #2c3e50);
+        /* 阳爻 (实线) - 现在也用内部 span 来画，保证和阴爻一样粗 */
+        .yao-line.yang::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: var(--primary);
+            border-radius: 2px;
         }
 
         /* 阴爻 (虚线) */
         .yao-line.yin {
-            background: transparent;
             display: flex;
             justify-content: space-between;
         }
-        
-        .yao-line.yin::before, .yao-line.yin::after {
+
+        /* 阴爻的左段 */
+        .yao-line.yin::before {
             content: '';
-            display: block;
-            width: 45%;
+            width: calc((100% - var(--yin-gap-width)) / 2);
             height: 100%;
-            background: linear-gradient(to bottom, #34495e, #2c3e50);
+            background: var(--primary);
             border-radius: 2px;
         }
 
-        /* 动画类：当 JS 添加这个类时，线条会显现 */
+        /* 阴爻的右段 */
+        .yao-line.yin::after {
+            content: '';
+            width: calc((100% - var(--yin-gap-width)) / 2);
+            height: 100%;
+            background: var(--primary);
+            border-radius: 2px;
+        }
+
+        /* 动画类 */
         .yao-line.show {
             animation: drawLine 0.4s ease-out forwards;
         }
@@ -206,7 +224,7 @@
             line-height: 1.8;
             color: var(--text-main);
             margin-bottom: 20px;
-            font-family: sans-serif; /* 正文用无衬线更易读 */
+            font-family: sans-serif; 
         }
 
         .advice-box {
@@ -298,7 +316,7 @@
             btn.disabled = true;
             loading.style.display = 'block';
             resultCard.style.display = 'none';
-            yaoContainer.innerHTML = ''; // 清空旧爻
+            yaoContainer.innerHTML = ''; 
             currentYaoValues = [];
 
             // 第一步：先获取所有爻值 (静默获取，不显示)
@@ -331,7 +349,6 @@
                 const result = await response.json();
                 
                 if (result.status === 'success') {
-                    // 隐藏加载，显示卡片
                     loading.style.display = 'none';
                     renderResult(result.data);
                     
@@ -374,18 +391,19 @@
             document.getElementById('translationDisplay').innerText = original.translation || '无释义';
             document.getElementById('adviceDisplay').innerText = original.advice || '无建议';
 
-            // 2. 构建六爻 DOM (但不立即显示动画，由 animateYaos 控制)
+            // 2. 构建六爻 DOM
             const container = document.getElementById('yaoContainer');
             container.innerHTML = ''; 
             
             // yaoDetails 数组是从初爻到上爻 (索引0是初爻)
             // CSS flex-column-reverse 会自动把第一个元素放在最下面
             yaoDetails.forEach(val => {
-                const isYang = val % 2 !== 0; // 奇数为阳 (假设后端返回 1/0)
+                const isYang = val % 2 !== 0; // 奇数为阳
                 const div = document.createElement('div');
+                // 注意：这里不再添加 yang/yin 的背景色类，只保留类名用于 JS 判断或后续扩展
+                // 样式完全由 CSS ::before/::after 控制
                 div.className = `yao-line ${isYang ? 'yang' : 'yin'}`;
                 
-                // 如果是阴爻，CSS 伪元素会自动处理断开效果，无需额外 span
                 container.appendChild(div);
             });
 
